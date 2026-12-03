@@ -1,0 +1,68 @@
+@base = http://127.0.0.1:19510
+
+GET {{base}}/health
+
+###
+
+GET {{base}}/v1/actions
+
+###
+
+POST {{base}}/v1/actions/publish-pantry-box
+Content-Type: application/json
+
+{
+  "item_id": "thursday-pickup",
+  "spec": {
+    "foods": [
+      {
+        "lot": "bean-pot",
+        "family": "legume",
+        "labels": [
+          "vegetarian"
+        ],
+        "allergens": [],
+        "servings": 2,
+        "protein": 24,
+        "energy": 420,
+        "expires": "2026-12-04T10:00:00Z"
+      },
+      {
+        "lot": "roasted-squash",
+        "family": "vegetable",
+        "labels": [
+          "vegetarian"
+        ],
+        "allergens": [],
+        "servings": 2,
+        "protein": 8,
+        "energy": 220,
+        "expires": "2026-12-07T10:00:00Z"
+      },
+      {
+        "lot": "sesame-noodles",
+        "family": "grain",
+        "labels": [
+          "vegetarian"
+        ],
+        "allergens": [
+          "sesame"
+        ],
+        "servings": 4,
+        "protein": 30,
+        "energy": 580,
+        "expires": "2026-12-07T10:00:00Z"
+      }
+    ],
+    "markets": [
+      "ward-nine"
+    ],
+    "pickup": [
+      "2026-12-03T11:00:00Z",
+      "2026-12-03T18:00:00Z"
+    ]
+  },
+  "market": "community-fridge",
+  "revision": 1,
+  "capacity": 2
+}
