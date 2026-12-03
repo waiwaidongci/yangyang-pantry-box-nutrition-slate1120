@@ -28,7 +28,7 @@ def configure(db):
 
 
 def validate_criteria(criteria):
-    return {
+    result = {
         "diet": labels(criteria["diet"], "diet", 10),
         "allergy": labels(criteria["allergy"], "allergy", 10),
         "pickup_at": instant(criteria["pickup_at"], "pickup_at"),
@@ -38,6 +38,10 @@ def validate_criteria(criteria):
         "energy_ceiling": integer(criteria["energy_ceiling"], "energy_ceiling", 1, 10000),
         "space_lots": integer(criteria["space_lots"], "space_lots", 1, 8),
     }
+    # A whole set may declare how many distinct food families it must span.
+    if "minimum_families" in criteria:
+        result["minimum_families"] = integer(criteria["minimum_families"], "minimum_families", 1, 12)
+    return result
 
 
 def from_row(row):

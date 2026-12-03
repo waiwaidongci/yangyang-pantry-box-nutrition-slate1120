@@ -4,7 +4,7 @@ from collections import Counter
 
 from ..codec import encode, payload_hash
 from ..errors import ServiceError
-from . import pantry_lots as supply, meal_needs as profiles, box_receipts as feedback
+from . import pantry_lots as supply, meal_needs as profiles, box_receipts as feedback, occupancy
 from .validation import instant, integer, token
 
 
@@ -96,6 +96,61 @@ def measure(spec, criteria, now):
     return {"components": components, "details": details}
 
 
+def meal_options(spec, criteria, now, max_options=12):
+    """Every safe lot selection that meets one meal's servings, protein and energy goals.
+
+    Unlike :func:`rank_subsets`, callers may need several alternatives so a whole-set
+    slate can reach its family count. Options are ordered best-first.
+    """
+    pickup_at = criteria["pickup_at"]
+    if not max(now, spec["pickup"][0]) <= pickup_at < spec["pickup"][1]:
+        return "pickup_window"
+    if criteria["meal_by"] < pickup_at:
+        return "invalid_meal_time"
+    foods, exclusions = safe_foods(spec, criteria)
+    if not foods:
+        return "no_safe_lots"
+    target_servings = criteria["minimum_servings"]
+    target_protein = criteria["minimum_protein"]
+    options = []
+    for count in range(1, min(criteria["space_lots"], len(foods)) + 1):
+        for subset in combinations(foods, count):
+            servings = sum(row["servings"] for row in subset)
+            if servings < target_servings:
+                continue
+            protein = sum(row["protein"] for row in subset)
+            if protein < target_protein:
+                continue
+            energy = sum(row["energy"] for row in subset)
+            if energy > criteria["energy_ceiling"]:
+                continue
+            families = sorted({row["family"] for row in subset})
+            rescue = sum(3 if row["expires"] - criteria["meal_by"] < 86400 else 0 for row in subset)
+            components = {"food_variety": len(families) * 10, "waste_reduction": rescue,
+                          "serving_fit": max(0, 24 - (servings - target_servings) * 2)}
+            options.append({"components": components,
+                            "details": {"lots": sorted(row["lot"] for row in subset),
+                                        "servings": servings, "protein": protein,
+                                        "energy": energy, "families": len(families),
+                                        "lot_exclusions": exclusions},
+                            "families": families,
+                            "energy": energy})
+    if not options:
+        return "nutrition_shortfall"
+    options.sort(key=lambda option: (-sum(option["components"].values()), option["energy"],
+                                     option["details"]["lots"]))
+    # Keep the best selection for each family set, then rank the distinct family sets
+    # so a caller can reach a variety goal rather than only the leading combination.
+    by_families = {}
+    for option in options:
+        by_families.setdefault(tuple(option["families"]), option)
+    kept = sorted(by_families.values(),
+                  key=lambda option: (-len(option["families"]),
+                                      -sum(option["components"].values()),
+                                      option["energy"], option["details"]["lots"]))
+    return {"options": kept[:max_options], "exclusions": exclusions}
+
+
 def food_screen(db, data):
     request = profiles.read(db, data)
     item = supply.get(db, token(data["item_id"], "item_id"))
@@ -110,15 +165,39 @@ def require_retained_details(previous, current, now):
         raise ServiceError(409, "decision_details_changed", "The saved recommendation must be regenerated")
 
 
+def require_retained_meal(previous, spec, criteria, now):
+    """Recheck a stored meal's own lots rather than the best subset a re-ranking picks."""
+    pickup_at = criteria["pickup_at"]
+    if not max(now, spec["pickup"][0]) <= pickup_at < spec["pickup"][1]:
+        raise ServiceError(409, "eligibility_changed", "The pickup window has closed for this meal")
+    if criteria["meal_by"] < pickup_at:
+        raise ServiceError(409, "eligibility_changed", "The meal time no longer follows pickup")
+    foods, _ = safe_foods(spec, criteria)
+    by_lot = {food["lot"]: food for food in foods}
+    lots = previous.get("lots", [])
+    if not lots or any(lot not in by_lot for lot in lots):
+        raise ServiceError(409, "decision_details_changed", "A stored lot is no longer safe for this meal")
+    chosen = [by_lot[lot] for lot in lots]
+    if (sum(food["servings"] for food in chosen) < criteria["minimum_servings"]
+            or sum(food["protein"] for food in chosen) < criteria["minimum_protein"]
+            or sum(food["energy"] for food in chosen) > criteria["energy_ceiling"]):
+        raise ServiceError(409, "decision_details_changed", "The stored meal no longer meets its limits")
+    if len({food["family"] for food in chosen}) != previous.get("families", 0):
+        raise ServiceError(409, "decision_details_changed", "The stored meal's food families changed")
 
-def available_units(db, item, now):
-    used = db.execute("""
+
+def reserved_units(db, item, now):
+    return db.execute("""
         SELECT coalesce(sum(units),0) FROM box_pickup_ledger
         WHERE item_id=? AND (
             state='committed' OR
             (state='held' AND expires_at>? AND item_revision=?)
         )
     """, (item["item_id"], now, item["revision"])).fetchone()[0]
+
+
+def available_units(db, item, now):
+    used = reserved_units(db, item, now) + occupancy.meal_set_units(db, item["item_id"], item["revision"], now)
     return max(0, item["capacity"] - used)
 
 
@@ -126,24 +205,28 @@ def evaluate(db, request, now):
     candidates = []
     exclusions = Counter()
     for item in supply.latest(db, request["market"]):
-        if item["status"] != "available":
-            exclusions[item["status"]] += 1
-            continue
-        remaining = available_units(db, item, now)
-        if remaining < request["units"]:
-            exclusions["capacity"] += 1
-            continue
-        assessment = measure(item["spec"], request["criteria"], now)
+        assessment = single_item_assessment(db, request, item, now)
         if isinstance(assessment, str):
             exclusions[assessment] += 1
             continue
-        components = assessment["components"]
-        components["operating_history"] = feedback.adjustment(db, item, now)
         candidates.append({"item_id": item["item_id"], "item_revision": item["revision"],
-                           "score": sum(components.values()), "remaining": remaining,
-                           "components": components, "details": assessment["details"]})
+                           "score": sum(assessment["components"].values()),
+                           "remaining": available_units(db, item, now),
+                           "components": assessment["components"], "details": assessment["details"]})
     candidates.sort(key=lambda candidate: (-candidate["score"], candidate["item_id"]))
     return candidates, dict(exclusions)
+
+
+def single_item_assessment(db, request, item, now):
+    if item["status"] != "available":
+        return item["status"]
+    if available_units(db, item, now) < request["units"]:
+        return "capacity"
+    assessment = measure(item["spec"], request["criteria"], now)
+    if isinstance(assessment, str):
+        return assessment
+    assessment["components"]["operating_history"] = feedback.adjustment(db, item, now)
+    return assessment
 
 
 def read(db, data):

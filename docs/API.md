@@ -13,3 +13,11 @@ POST 请求使用 application/json 和固定 Content-Length，最多 256 KiB。�
 
 只有明确声明可重放的动作才使用 Idempotency-Key。业务读取始终重新读取状态或权限。
 审计接口只返回动作、时间和输入摘要。
+
+## 整套三餐
+
+`recommend-meal-set`（可重放）按原始膳食要求在 `meal_needs` 的 `criteria` 上逐餐选箱，
+可加 `minimum_families` 要求整套至少跨若干食材类别。`hold-meal-set` 占足三餐容量后
+`confirm-meal-set` 确认整组或指定 `role` 单餐；`replan-meal-set` 在供给减量后保留已确认
+餐的配料并重配未确认餐，凑不齐则把未确认餐置为 `suspended`。`meal-set-ticket` 与
+`meal-set-board` 返回每餐的配料、类别与占用，`expire-meal-sets` 清理到期整套保留。

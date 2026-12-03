@@ -19,3 +19,7 @@
 | 13 | `set-pantry-status` | status, revision |
 | 14 | `recommend-pantry-box` | item_ids, exclusions |
 | 15 | `recommend-pantry-box` | error |
+| 16 | `recommend-meal-set` | feasible, meals, exclusions |
+| 17 | `hold-meal-set` | state, occupancy, family_count |
+| 18 | `confirm-meal-set` | state, changed, meal_states |
+| 19 | `meal-set-ticket` | meals, occupancy, family_count |

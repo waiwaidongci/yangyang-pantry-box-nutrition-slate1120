@@ -3,7 +3,7 @@ import json
 
 from ..codec import encode
 from ..errors import ServiceError
-from . import pantry_lots as supply, meal_needs as profiles, menu_search as ranking
+from . import pantry_lots as supply, meal_needs as profiles, menu_search as ranking, occupancy
 from .validation import instant, integer, token
 
 
@@ -98,7 +98,7 @@ def hold(db, data):
         "(state='held' AND expires_at>? AND request_revision=?)) LIMIT 1",
         (request["request_id"], now, request["revision"]),
     ).fetchone()
-    if active:
+    if active or occupancy.request_has_meal(db, request["request_id"], request["revision"], now):
         raise ServiceError(409, "request_reserved", "The request already has an active commitment")
     if ranking.available_units(db, item, now) < request["units"]:
         raise ServiceError(409, "exhausted_supply", "Refresh the decision before reserving")
@@ -178,5 +178,8 @@ def operation_board(db, data):
                   or record["request_revision"] != record["current_request_revision"]):
                 effective_state = "stale"
         record["effective_state"] = effective_state
+        record["set_boxes"] = occupancy.meal_set_units(
+            db, record["item_id"], record["item_revision"], now,
+            exclude_held_commitment=record["commitment_id"])
         report.append(record)
     return {"audience": audience, "at": now, "commitments": report}

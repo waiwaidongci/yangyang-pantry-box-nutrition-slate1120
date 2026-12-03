@@ -4,10 +4,11 @@ from . import meal_needs as profiles
 from . import menu_search as selection
 from . import box_pickup as commitments
 from . import box_receipts as feedback
+from . import meal_sets as sets
 
 
 def configure(db):
-    for component in (supply, profiles, selection, commitments, feedback):
+    for component in (supply, profiles, selection, commitments, feedback, sets):
         component.configure(db)
 
 
@@ -25,6 +26,15 @@ ACTIONS = {
     "recommended-box": selection.read,
     "decision-drift": selection.decision_drift,
     "eligibility-summary": selection.diagnose,
+    "recommend-meal-set": sets.issue,
+    "recommended-meal-set": sets.read_plan,
+    "hold-meal-set": sets.hold,
+    "confirm-meal-set": sets.confirm,
+    "release-meal-set": sets.release,
+    "replan-meal-set": sets.replan,
+    "meal-set-ticket": sets.read,
+    "expire-meal-sets": sets.expire,
+    "meal-set-board": sets.board,
     "hold-pickup": commitments.hold,
     "confirm-pickup": commitments.commit,
     "release-pickup": commitments.release,
@@ -41,4 +51,5 @@ ACTIONS = {
 
 REPLAY_ACTIONS = {
     "publish-pantry-box", "publish-meal-needs", "recommend-pantry-box", "report-collection",
+    "recommend-meal-set",
 }

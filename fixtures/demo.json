@@ -363,6 +363,22 @@
     }
   },
   {
+    "action": "recommend-meal-set",
+    "data": {
+      "audience": "elm-family",
+      "plan_id": "day-list",
+      "request_id": "request-today",
+      "as_of": "2026-12-03T10:00:00Z"
+    },
+    "expect": {
+      "feasible": false,
+      "exclusions": {
+        "pickup_window": 1,
+        "suspended": 1
+      }
+    }
+  },
+  {
     "action": "recommend-pantry-box",
     "data": {
       "audience": "outsider",

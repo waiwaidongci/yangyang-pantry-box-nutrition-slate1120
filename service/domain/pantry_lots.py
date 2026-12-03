@@ -4,6 +4,7 @@ import json
 from ..codec import encode
 from ..errors import ServiceError
 from .validation import instant, integer, labels, number_map, one_of, span, token
+from . import occupancy
 
 
 def configure(db):
@@ -96,10 +97,7 @@ def publish(db, data):
         raise ServiceError(409, "retired_supply", "Retired supply identifiers cannot be reopened")
     if previous and previous["market"] != market:
         raise ServiceError(409, "market_conflict", "Market reassignment requires a new identifier")
-    used = db.execute(
-        "SELECT coalesce(sum(units),0) FROM box_pickup_ledger WHERE item_id=? AND state='committed'",
-        (item_id,),
-    ).fetchone()[0]
+    used = occupancy.publish_headers_used(db, item_id)
     if used > capacity:
         raise ServiceError(409, "capacity_conflict", "Capacity would undercut committed units")
     db.execute("INSERT INTO pantry_lots_revisions VALUES(?,?,?,?,?,?)",
